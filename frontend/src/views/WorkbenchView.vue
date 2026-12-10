@@ -92,32 +92,67 @@
         <span class="toggle-indicator">{{ showCrossModule ? '收起' : '展开' }}</span>
       </summary>
       <div v-if="showCrossModule" class="cross-module-body">
-        <div v-if="relevantFlows.length === 0" class="empty-state">
-          当前模块暂无跨模块数据流关联
-        </div>
-        <div v-for="flow in relevantFlows" :key="flow.id" class="flow-card">
-          <div class="flow-card-header">
-            <h4>{{ flow.name }}</h4>
-            <span class="flow-badge" :class="flow.statusClass">{{ flow.outputCount }} 条输出</span>
+        <p v-if="crossModuleLoading" class="muted">正在加载跨模块分析…</p>
+        <template v-else>
+          <div v-if="relevantFlows.length === 0" class="empty-state">
+            当前模块暂无跨模块数据流关联
           </div>
-          <p class="flow-desc">{{ flow.description }}</p>
-          <ul class="flow-output-list">
-            <li
-              v-for="(output, oi) in flow.outputs.slice(0, 5)"
-              :key="oi"
-              class="flow-output-item"
-              :class="`status-${output.status}`"
-            >
-              <span class="output-dot"></span>
-              <span class="output-summary">{{ output.summary }}</span>
-              <span class="output-meta">({{ output.sourceModule }}#{{ output.sourceId }} → {{ output.targetModule }}#{{ output.targetId }})</span>
-            </li>
-          </ul>
-          <p v-if="flow.outputs.length > 5" class="flow-more">… 还有 {{ flow.outputs.length - 5 }} 条输出</p>
-        </div>
-        <button class="btn ghost" data-testid="refresh-cross-module" @click="refreshCrossModule">
-          刷新跨模块分析
-        </button>
+          <div v-for="flow in relevantFlows" :key="flow.id" class="flow-card">
+            <div class="flow-card-header">
+              <h4>{{ flow.name }}</h4>
+              <span class="flow-badge" :class="flow.statusClass">{{ flow.outputCount }} 条输出</span>
+            </div>
+            <p class="flow-desc">{{ flow.description }}</p>
+            <ul class="flow-output-list">
+              <li
+                v-for="(output, oi) in flow.outputs.slice(0, 5)"
+                :key="oi"
+                class="flow-output-item"
+                :class="`status-${output.status}`"
+              >
+                <span class="output-dot"></span>
+                <span class="output-summary">{{ output.summary }}</span>
+                <span class="output-meta">({{ output.sourceModule }}#{{ output.sourceId }} → {{ output.targetModule }}#{{ output.targetId }})</span>
+              </li>
+            </ul>
+            <p v-if="flow.outputs.length > 5" class="flow-more">… 还有 {{ flow.outputs.length - 5 }} 条输出</p>
+          </div>
+          <button class="btn ghost" data-testid="refresh-cross-module" @click="refreshCrossModule">
+            刷新跨模块分析
+          </button>
+        </template>
+      </div>
+    </details>
+
+    <details
+      v-if="meta.key === 'handover'"
+      class="cross-module-panel"
+      data-testid="handover-continuance-wrap"
+      :open="showContinuance"
+    >
+      <summary class="cross-module-toggle" @click.prevent="toggleContinuance">
+        撤回区域接续办理（已开始作业与未开始待办的接续资格）
+        <span class="toggle-indicator">{{ showContinuance ? '收起' : '展开' }}</span>
+      </summary>
+      <div v-if="showContinuance" class="cross-module-body">
+        <p v-if="continuanceLoading" class="muted">正在加载接续办理…</p>
+        <component :is="continuancePanel" v-else />
+      </div>
+    </details>
+
+    <details
+      v-if="meta.key === 'zone'"
+      class="cross-module-panel"
+      data-testid="zone-adoption-wrap"
+      :open="showAdoption"
+    >
+      <summary class="cross-module-toggle" @click.prevent="toggleAdoption">
+        接续恢复采用观测查询
+        <span class="toggle-indicator">{{ showAdoption ? '收起' : '展开' }}</span>
+      </summary>
+      <div v-if="showAdoption" class="cross-module-body">
+        <p v-if="adoptionLoading" class="muted">正在加载采用情况…</p>
+        <component :is="adoptionPanel" v-else />
       </div>
     </details>
 
@@ -129,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 
 import {
   createEntry,
@@ -139,7 +174,6 @@ import {
   runAction as applyAction,
 } from '@/api/local-service'
 import type { EntryRow } from '@/data/types'
-import { executeAllFlows } from '@/domain/cross-module'
 import type { CrossModuleFlow } from '@/domain/cross-module'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -153,6 +187,7 @@ const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
 const showCrossModule = ref(false)
+const crossModuleLoading = ref(false)
 
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
@@ -169,11 +204,17 @@ const statusSummary = computed(() =>
   })),
 )
 
-// ----- 跨模块数据流面板 -----
+// ----- 跨模块数据流面板（分析模块体量较大，展开时才动态加载）-----
 const allFlows = ref<CrossModuleFlow[]>([])
 
-function refreshCrossModule() {
-  allFlows.value = executeAllFlows()
+async function refreshCrossModule() {
+  crossModuleLoading.value = true
+  try {
+    const { executeAllFlows } = await import('@/domain/cross-module')
+    allFlows.value = executeAllFlows()
+  } finally {
+    crossModuleLoading.value = false
+  }
 }
 
 const relevantFlows = computed(() => {
@@ -189,10 +230,46 @@ const relevantFlows = computed(() => {
     }))
 })
 
-function toggleCrossModule() {
+async function toggleCrossModule() {
   showCrossModule.value = !showCrossModule.value
   if (showCrossModule.value && allFlows.value.length === 0) {
-    refreshCrossModule()
+    await refreshCrossModule()
+  }
+}
+// ---------------------------
+
+// ----- 外业接续 / 测区采用面板（按需动态加载，不进首屏脚本）-----
+const showContinuance = ref(false)
+const continuanceLoading = ref(false)
+const continuancePanel = shallowRef<unknown>(null)
+
+async function toggleContinuance() {
+  showContinuance.value = !showContinuance.value
+  if (showContinuance.value && !continuancePanel.value) {
+    continuanceLoading.value = true
+    try {
+      const mod = await import('./panels/HandoverContinuancePanel.vue')
+      continuancePanel.value = mod.default
+    } finally {
+      continuanceLoading.value = false
+    }
+  }
+}
+
+const showAdoption = ref(false)
+const adoptionLoading = ref(false)
+const adoptionPanel = shallowRef<unknown>(null)
+
+async function toggleAdoption() {
+  showAdoption.value = !showAdoption.value
+  if (showAdoption.value && !adoptionPanel.value) {
+    adoptionLoading.value = true
+    try {
+      const mod = await import('./panels/ZoneAdoptionPanel.vue')
+      adoptionPanel.value = mod.default
+    } finally {
+      adoptionLoading.value = false
+    }
   }
 }
 // ---------------------------

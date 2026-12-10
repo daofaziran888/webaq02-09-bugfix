@@ -1,5 +1,6 @@
 import type { EntryRow } from '@/data/types'
 import { listRows } from '@/data/local-store'
+import { confirmHandoverBlockReason } from './handover-rules'
 
 export const MODULE = 'handover'
 export const ENTITY = '外业交接'
@@ -16,6 +17,20 @@ export function validate(values: Record<string, string>): string[] {
 
 export function actionTarget(action: string): string | undefined {
   return ACTION_RULES[action]
+}
+
+/**
+ * 动作前置校验：
+ * - 交接区域对应的测区已撤回时，确认交接一律拦截（已开始的走接续办理，
+ *   未开始的没有接收依据）；
+ * - 已确认的交接不能重复确认，避免撤回测区的旧单被错误地再次置为「已确认」。
+ */
+export function checkAction(row: EntryRow, action: string): string | undefined {
+  if (action !== '确认交接') return undefined
+  if (row.status === '已确认') {
+    return `交接 ${String(row['登记编号'] ?? row.id)} 已确认，不能重复确认；如需接续撤回区域的现场作业，请办理接续`
+  }
+  return confirmHandoverBlockReason(row, listRows('zone'), listRows('leveling'))
 }
 
 export function domainSnapshot(rows: EntryRow[]) {

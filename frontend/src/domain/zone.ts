@@ -54,3 +54,14 @@ export function zoneGnssRecords(zoneName: string): EntryRow[] {
   const controlPointIds = new Set(controls.map(c => String(c['点号'])))
   return gnssRecords.filter(g => controlPointIds.has(String(g['点号'])))
 }
+
+/**
+ * 接续恢复后，该测区实际接收采用的观测。
+ * 只有正式办理过接续、且回执指向本测区的观测才会出现；
+ * 没有任何接收依据的观测、或被其他合法测区接收的共用线，都不会混入本测区。
+ */
+export function zoneAdoptedObservations(zoneName: string): EntryRow[] {
+  return listRows('leveling').filter(
+    (row) => row['接续状态'] === '已接走' && String(row['接收测区'] ?? '') === zoneName,
+  )
+}
